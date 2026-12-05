@@ -59,10 +59,11 @@ export function extractClaimsFallback(text: string): ExtractedClaims {
   }
 
   const updates: ClaimUpdate[] = [];
-  for (const m of lower.matchAll(/\b(low|high)\s*(?:=|->|becomes|to|is)\s*(-?\d+)\b/g)) {
+  const firstMidIdx = lower.search(/\bmid(?:dle)?\b/);
+  const updateRegion = firstMidIdx >= 0 ? lower.slice(firstMidIdx) : lower;
+  for (const m of updateRegion.matchAll(/\b(low|high)\s*(?:=|->|becomes|to|is)\s*(-?\d+)\b/g)) {
     const val = Number(m[2]);
-    // Skip initial low=0 / high=n-1 if explicitly labeled initial
-    const prefix = lower.slice(Math.max(0, (m.index ?? 0) - 12), m.index ?? 0);
+    const prefix = updateRegion.slice(Math.max(0, (m.index ?? 0) - 16), m.index ?? 0);
     if (!/initial|start/i.test(prefix)) {
       updates.push({ variable: m[1] as "low" | "high", value: val });
     }

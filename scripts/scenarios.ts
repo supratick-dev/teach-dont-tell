@@ -78,7 +78,7 @@ async function runScenarios(): Promise<ScenarioResult[]> {
     results.push({
       name: "1. Correct first try",
       pass,
-      details: `status=${json.state.status}, turn=${json.state.turn}, hints=${json.state.hintsUsed}, label=${json.state.label}`,
+      details: `status=${json.state.status}, turn=${json.state.turn}, hints=${json.state.hintsUsed}, label=${json.state.label}, fallback=${json.fallbackMode}, missing=${json.state.lastGrade?.missing?.join(",")}`,
     });
   }
 
