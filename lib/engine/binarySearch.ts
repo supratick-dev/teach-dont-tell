@@ -22,6 +22,11 @@ export interface BinarySearchResult {
 /**
  * Runs iterative zero-based binary search on an ascending array and returns
  * the full step-by-step trace, found index (-1 if absent), and inspected count.
+ *
+ * @param array - Sorted ascending array of distinct integers.
+ * @param target - Target value to locate.
+ * @returns Full trace, zero-based found index (-1 if absent), and inspected middle count.
+ * @invariant Never mutates the input array; `inspectedCount` always equals `trace.length`.
  */
 export function runBinarySearch(
   array: readonly number[],

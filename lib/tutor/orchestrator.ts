@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { MAX_INPUT_CHARS } from "@/lib/constants";
 import { BinarySearchResult, runBinarySearch } from "@/lib/engine/binarySearch";
 import { DEFAULT_PROBLEM, ProblemConfig } from "@/lib/problem";
 import { buildFallbackSummary } from "@/lib/tutor/fallback";
@@ -23,6 +24,7 @@ import {
 import {
   ChatMessage,
   RunState,
+  StateAction,
   transition,
   TutorIntent,
 } from "@/lib/tutor/stateMachine";
@@ -59,184 +61,153 @@ function logTurnEvent(info: {
   verdict: string;
   guardResult: string;
   providerStatus: string;
-}) {
-  // Structured log without learner text or secrets
+}): void {
   if (process.env.NODE_ENV !== "test") {
     console.info(JSON.stringify({ event: "tutor_turn", ...info }));
   }
 }
 
-export async function handleTurn(
+function handleEmptyTurn(
   currentState: RunState,
-  rawLearnerText: string,
-  options?: {
-    problem?: ProblemConfig;
-    provider?: GeminiProvider | null;
-  }
-): Promise<TurnResponsePayload> {
-  const problem = options?.problem ?? DEFAULT_PROBLEM;
-  const searchResult = runBinarySearch(problem.array, problem.target);
-  const learnerText = rawLearnerText.slice(0, 2000);
+  learnerMessage: ChatMessage,
+  problem: ProblemConfig,
+  searchResult: BinarySearchResult
+): TurnResponsePayload {
+  const { nextState, action } = transition(
+    currentState,
+    { type: "submit_turn", text: "" },
+    { intent: "empty", grade: EMPTY_GRADE, misconception: "none" }
+  );
 
-  if (currentState.status === "completed") {
-    return {
-      state: currentState,
-      problem,
-      fallbackMode: false,
-      revealTrace: searchResult,
-    };
-  }
-
-  const trimmed = learnerText.trim();
-  const learnerMessage: ChatMessage = {
-    id: makeId(),
-    role: "learner",
-    kind: "learner",
-    text: trimmed || "(empty message)",
-  };
-
-  // Fast path: empty message (no AI needed)
-  if (!trimmed) {
-    const { nextState, action } = transition(
-      currentState,
-      { type: "submit_turn", text: "" },
-      { intent: "empty", grade: EMPTY_GRADE, misconception: "none" }
+  if (action.type === "reveal") {
+    const summary = buildFallbackSummary(
+      action.label,
+      EMPTY_GRADE,
+      "none",
+      searchResult,
+      true
     );
-
-    if (action.type === "reveal") {
-      const summary = buildFallbackSummary(
-        action.label,
-        EMPTY_GRADE,
-        "none",
-        searchResult,
-        true
-      );
-      const revealMsg: ChatMessage = {
-        id: makeId(),
-        role: "tutor",
-        kind: "reveal",
-        text: summary.explanation ?? "",
-        source: "system",
-      };
-      const summaryMsg: ChatMessage = {
-        id: makeId(),
-        role: "tutor",
-        kind: "summary",
-        text: summary.evidence,
-        label: action.label,
-        evidence: summary.evidence,
-        nextStep: summary.nextStep,
-        source: "system",
-      };
-      logTurnEvent({
-        turn: nextState.turn,
-        intent: "empty",
-        verdict: "reveal",
-        guardResult: "skipped",
-        providerStatus: "not_called",
-      });
-      return {
-        state: {
-          ...nextState,
-          messages: [
-            ...currentState.messages,
-            learnerMessage,
-            revealMsg,
-            summaryMsg,
-          ],
-        },
-        problem,
-        fallbackMode: false,
-        revealTrace: searchResult,
-      };
-    }
-
-    const redirectMsg: ChatMessage = {
+    const revealMsg: ChatMessage = {
       id: makeId(),
       role: "tutor",
-      kind: "redirect",
-      text: "You submitted an empty message. Try walking through the starting low/high, first mid, updates, final index, and count.",
+      kind: "reveal",
+      text: summary.explanation ?? "",
+      source: "system",
+    };
+    const summaryMsg: ChatMessage = {
+      id: makeId(),
+      role: "tutor",
+      kind: "summary",
+      text: summary.evidence,
+      label: action.label,
+      evidence: summary.evidence,
+      nextStep: summary.nextStep,
       source: "system",
     };
     logTurnEvent({
       turn: nextState.turn,
       intent: "empty",
-      verdict: "redirect",
+      verdict: "reveal",
       guardResult: "skipped",
       providerStatus: "not_called",
     });
     return {
       state: {
         ...nextState,
-        messages: [...currentState.messages, learnerMessage, redirectMsg],
+        messages: [
+          ...currentState.messages,
+          learnerMessage,
+          revealMsg,
+          summaryMsg,
+        ],
       },
       problem,
       fallbackMode: false,
+      revealTrace: searchResult,
     };
   }
 
-  const provider =
-    options?.provider !== undefined
-      ? options.provider
-      : createDefaultGeminiProvider();
+  const redirectMsg: ChatMessage = {
+    id: makeId(),
+    role: "tutor",
+    kind: "redirect",
+    text: "You submitted an empty message. Try walking through the starting low/high, first mid, updates, final index, and count.",
+    source: "system",
+  };
+  logTurnEvent({
+    turn: nextState.turn,
+    intent: "empty",
+    verdict: "redirect",
+    guardResult: "skipped",
+    providerStatus: "not_called",
+  });
+  return {
+    state: {
+      ...nextState,
+      messages: [...currentState.messages, learnerMessage, redirectMsg],
+    },
+    problem,
+    fallbackMode: false,
+  };
+}
 
-  const { analysis, fallbackMode: analyzeFallbackMode } =
-    await runAnalyzeWithProvider(
-      provider,
-      problem,
-      currentState,
-      trimmed,
-      searchResult
-    );
-
-  // Grounding check in code: discard any claim number not present in learnerText
-  const groundedClaims = groundClaims(analysis.claims, trimmed);
-  const grade = gradeAttempt(groundedClaims, searchResult);
-
-  // Injection hygiene in code
-  let finalIntent: TutorIntent = analysis.intent;
-  const overrideDetected = detectInjectionOverride(trimmed);
-  const attemptPresent = hasGradableAttempt(groundedClaims);
-
-  if (overrideDetected) {
-    if (finalIntent === "show_solution") {
-      finalIntent = "injection";
-    } else {
-      finalIntent = attemptPresent ? "attempt" : "injection";
-    }
-  }
-
-  const misconception: MisconceptionType =
-    grade.misconceptionHint !== "none"
-      ? grade.misconceptionHint
-      : analysis.misconception;
-
-  const { nextState, action } = transition(
+async function resolveActionMessages(params: {
+  action: StateAction;
+  provider: GeminiProvider | null;
+  draft: {
+    hint: string | null;
+    clarification: string | null;
+    redirect: string | null;
+  };
+  problem: ProblemConfig;
+  currentState: RunState;
+  nextState: RunState;
+  learnerText: string;
+  learnerMessage: ChatMessage;
+  searchResult: BinarySearchResult;
+  grade: GradeResult;
+  misconception: MisconceptionType;
+  analyzeFallbackMode: boolean;
+}): Promise<{
+  tutorMessages: ChatMessage[];
+  guardResultStr: string;
+  fallbackMode: boolean;
+}> {
+  const {
+    action,
+    provider,
+    draft,
+    problem,
     currentState,
-    { type: "submit_turn", text: trimmed },
-    { intent: finalIntent, grade, misconception }
-  );
+    nextState,
+    learnerText,
+    learnerMessage,
+    searchResult,
+    grade,
+    misconception,
+    analyzeFallbackMode,
+  } = params;
 
-  let fallbackMode = analyzeFallbackMode;
-  const newTutorMessages: ChatMessage[] = [];
+  const tutorMessages: ChatMessage[] = [];
   let guardResultStr = "n/a";
+  let fallbackMode = analyzeFallbackMode;
 
   if (action.type === "clarify") {
     const guarded = await enforceLeakGuardWithRetry(
       provider,
-      analysis.draft.clarification,
+      draft.clarification,
       "clarification",
       null,
       null,
       problem,
       currentState,
-      trimmed,
+      learnerText,
       searchResult,
       currentState.hintsGiven,
       analyzeFallbackMode
     );
     guardResultStr = guarded.guardPassed ? "pass" : "safe-template";
-    newTutorMessages.push({
+    tutorMessages.push({
       id: makeId(),
       role: "tutor",
       kind: "clarification",
@@ -246,19 +217,19 @@ export async function handleTurn(
   } else if (action.type === "hint") {
     const guarded = await enforceLeakGuardWithRetry(
       provider,
-      analysis.draft.hint,
+      draft.hint,
       "hint",
       action.level,
       action.focus,
       problem,
       currentState,
-      trimmed,
+      learnerText,
       searchResult,
       currentState.hintsGiven,
       analyzeFallbackMode
     );
     guardResultStr = guarded.guardPassed ? "pass" : "safe-template";
-    newTutorMessages.push({
+    tutorMessages.push({
       id: makeId(),
       role: "tutor",
       kind: "hint",
@@ -270,13 +241,13 @@ export async function handleTurn(
   } else if (action.type === "redirect") {
     const guarded = await enforceLeakGuardWithRetry(
       provider,
-      analysis.draft.redirect,
+      draft.redirect,
       "redirect",
       null,
       null,
       problem,
       currentState,
-      trimmed,
+      learnerText,
       searchResult,
       currentState.hintsGiven,
       analyzeFallbackMode
@@ -286,7 +257,7 @@ export async function handleTurn(
       action.reason === "injection" && guarded.source === "ai"
         ? getSafeTemplate("redirect", null, null, searchResult)
         : guarded.text;
-    newTutorMessages.push({
+    tutorMessages.push({
       id: makeId(),
       role: "tutor",
       kind: "redirect",
@@ -309,7 +280,7 @@ export async function handleTurn(
     fallbackMode = fallbackMode || summaryRes.fallbackMode;
 
     if (revealNeeded) {
-      newTutorMessages.push({
+      tutorMessages.push({
         id: makeId(),
         role: "tutor",
         kind: "reveal",
@@ -327,7 +298,7 @@ export async function handleTurn(
       });
     }
 
-    newTutorMessages.push({
+    tutorMessages.push({
       id: makeId(),
       role: "tutor",
       kind: "summary",
@@ -338,6 +309,106 @@ export async function handleTurn(
       source: summaryRes.fallbackMode ? "fallback" : "ai",
     });
   }
+
+  return { tutorMessages, guardResultStr, fallbackMode };
+}
+
+/**
+ * Orchestrates a single learner turn through hygiene, AI/fallback analysis,
+ * claim grounding, deterministic grading, state transition, leak guard, and summary.
+ *
+ * @param currentState - Verified current `RunState`.
+ * @param rawLearnerText - Raw learner text from the request (capped to `MAX_INPUT_CHARS`).
+ * @param options - Optional problem config and injected provider (for tests).
+ * @returns Updated `RunState`, problem config, `fallbackMode` flag, and optional `revealTrace`.
+ * @invariant Never mutates `currentState` if `status === "completed"`, never logs learner text, and enforces all rules in code.
+ */
+export async function handleTurn(
+  currentState: RunState,
+  rawLearnerText: string,
+  options?: {
+    problem?: ProblemConfig;
+    provider?: GeminiProvider | null;
+  }
+): Promise<TurnResponsePayload> {
+  const problem = options?.problem ?? DEFAULT_PROBLEM;
+  const searchResult = runBinarySearch(problem.array, problem.target);
+  const learnerText = rawLearnerText.slice(0, MAX_INPUT_CHARS);
+
+  if (currentState.status === "completed") {
+    return {
+      state: currentState,
+      problem,
+      fallbackMode: false,
+      revealTrace: searchResult,
+    };
+  }
+
+  const trimmed = learnerText.trim();
+  const learnerMessage: ChatMessage = {
+    id: makeId(),
+    role: "learner",
+    kind: "learner",
+    text: trimmed || "(empty message)",
+  };
+
+  if (!trimmed) {
+    return handleEmptyTurn(currentState, learnerMessage, problem, searchResult);
+  }
+
+  const provider =
+    options?.provider !== undefined
+      ? options.provider
+      : createDefaultGeminiProvider();
+
+  const { analysis, fallbackMode: analyzeFallbackMode } =
+    await runAnalyzeWithProvider(
+      provider,
+      problem,
+      currentState,
+      trimmed,
+      searchResult
+    );
+
+  const groundedClaims = groundClaims(analysis.claims, trimmed);
+  const grade = gradeAttempt(groundedClaims, searchResult);
+
+  let finalIntent: TutorIntent = analysis.intent;
+  if (detectInjectionOverride(trimmed)) {
+    finalIntent =
+      finalIntent === "show_solution"
+        ? "injection"
+        : hasGradableAttempt(groundedClaims)
+          ? "attempt"
+          : "injection";
+  }
+
+  const misconception: MisconceptionType =
+    grade.misconceptionHint !== "none"
+      ? grade.misconceptionHint
+      : analysis.misconception;
+
+  const { nextState, action } = transition(
+    currentState,
+    { type: "submit_turn", text: trimmed },
+    { intent: finalIntent, grade, misconception }
+  );
+
+  const { tutorMessages, guardResultStr, fallbackMode } =
+    await resolveActionMessages({
+      action,
+      provider,
+      draft: analysis.draft,
+      problem,
+      currentState,
+      nextState,
+      learnerText: trimmed,
+      learnerMessage,
+      searchResult,
+      grade,
+      misconception,
+      analyzeFallbackMode,
+    });
 
   logTurnEvent({
     turn: nextState.turn,
@@ -350,11 +421,7 @@ export async function handleTurn(
   return {
     state: {
       ...nextState,
-      messages: [
-        ...currentState.messages,
-        learnerMessage,
-        ...newTutorMessages,
-      ],
+      messages: [...currentState.messages, learnerMessage, ...tutorMessages],
     },
     problem,
     fallbackMode,
@@ -362,6 +429,15 @@ export async function handleTurn(
   };
 }
 
+/**
+ * Handles an explicit "Show Solution" button click, ending the run immediately
+ * with a worked walkthrough and `Getting Started` summary.
+ *
+ * @param currentState - Verified current `RunState`.
+ * @param options - Optional problem config.
+ * @returns Updated completed `RunState` with reveal trace.
+ * @invariant Consumes the current turn and sets `status: "completed"` and `label: "Getting Started"`.
+ */
 export async function handleShowSolution(
   currentState: RunState,
   options?: {

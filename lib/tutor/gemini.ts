@@ -1,5 +1,9 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Schema } from "@google/genai";
 import { z } from "zod";
+import {
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_TIMEOUT_MS,
+} from "@/lib/constants";
 import { BinarySearchResult } from "@/lib/engine/binarySearch";
 import { ProblemConfig } from "@/lib/problem";
 import {
@@ -24,8 +28,7 @@ import {
 } from "@/lib/tutor/prompts";
 import { ChatMessage, MasteryLabel, RunState } from "@/lib/tutor/stateMachine";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
-const REQUEST_TIMEOUT_MS = 12_000;
+export { DEFAULT_GEMINI_MODEL };
 
 const AnalyzeSchema = z.object({
   intent: z.enum([
@@ -80,7 +83,7 @@ export interface GeminiProvider {
   generateJson(params: {
     systemInstruction: string;
     userPrompt: string;
-    responseSchema: unknown;
+    responseSchema: Schema;
   }): Promise<string>;
 }
 
@@ -98,7 +101,7 @@ export function createDefaultGeminiProvider(): GeminiProvider | null {
   return {
     async generateJson({ systemInstruction, userPrompt, responseSchema }) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
       try {
         const res = await ai.models.generateContent({
           model,
@@ -107,7 +110,7 @@ export function createDefaultGeminiProvider(): GeminiProvider | null {
             systemInstruction,
             temperature: 0,
             responseMimeType: "application/json",
-            responseSchema: responseSchema as never,
+            responseSchema,
             abortSignal: controller.signal,
           },
         });

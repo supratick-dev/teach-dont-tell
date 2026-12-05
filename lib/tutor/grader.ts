@@ -82,6 +82,10 @@ const TENS: Record<string, number> = {
 
 /**
  * Extracts all integer numbers literally present in learner text (digits or English number words).
+ *
+ * @param text - Raw learner message text.
+ * @returns Set of integer values grounded in the learner's text.
+ * @invariant Only numbers explicitly written by the learner are returned; nothing is inferred.
  */
 export function extractGroundedNumbers(text: string): Set<number> {
   const found = new Set<number>();
@@ -125,6 +129,11 @@ export function extractGroundedNumbers(text: string): Set<number> {
 
 /**
  * Discards any extracted claim number that does not literally appear in learnerText.
+ *
+ * @param claims - Raw claims extracted by the AI or fallback parser.
+ * @param learnerText - Original learner submission.
+ * @returns Sanitized claims containing only numbers grounded in `learnerText`.
+ * @invariant A hallucinated extraction can never survive into `gradeAttempt`.
  */
 export function groundClaims(
   claims: ExtractedClaims,
@@ -165,6 +174,11 @@ function getExpectedUpdates(result: BinarySearchResult): ClaimUpdate[] {
 
 /**
  * Deterministically grades grounded learner claims against the binary search engine trace.
+ *
+ * @param claims - Grounded learner claims.
+ * @param result - Ground-truth result from `runBinarySearch`.
+ * @returns Grading verdict, per-item checklist, missing checkpoints, and misconception hint.
+ * @invariant `correct` is true if and only if all 5 required items match and no disqualifying misconception is flagged.
  */
 export function gradeAttempt(
   claims: ExtractedClaims,

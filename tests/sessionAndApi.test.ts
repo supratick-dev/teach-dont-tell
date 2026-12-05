@@ -14,7 +14,6 @@ import { createInitialRunState } from "@/lib/tutor/stateMachine";
 
 describe("session signing", () => {
   const originalSecret = process.env.SESSION_SECRET;
-  const originalEnv = process.env.NODE_ENV;
 
   afterEach(() => {
     process.env.SESSION_SECRET = originalSecret;

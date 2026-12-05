@@ -1,5 +1,7 @@
 # Teach, Don't Tell
 
+[![CI](https://github.com/supratick-dev/teach-dont-tell/actions/workflows/ci.yml/badge.svg)](https://github.com/supratick-dev/teach-dont-tell/actions/workflows/ci.yml)
+
 **The Halving Room** is a Socratic Binary Search tutor where the AI reads and teaches, while deterministic application code decides correctness, turn and hint counts, leak prevention, reveal triggers, and mastery labels.
 
 ## Live App & Repository
@@ -8,7 +10,7 @@
 
 ## Tech Stack
 - **Framework**: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4
-- **AI**: Google Gemini (`@google/genai`, default `gemini-2.5-flash`) with `responseSchema` JSON output and rule-based fallback
+- **AI**: Google Gemini (`@google/genai`, default `gemini-3.5-flash-lite`) with `responseSchema` JSON output and rule-based fallback
 - **Validation & Security**: `zod`, HMAC-SHA256 signed `httpOnly` session cookies (`node:crypto`)
 - **Testing**: Vitest, React Testing Library, `jsdom`
 - **Hosting**: Vercel (Hobby tier)
@@ -25,7 +27,7 @@ Create `.env.local` with:
 GEMINI_API_KEY=your_gemini_api_key
 SESSION_SECRET=your_random_64_char_hex_secret
 # Optional:
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 Run tests, build, and dev server:
@@ -40,7 +42,14 @@ npm run dev
 | :--- | :--- | :--- |
 | `GEMINI_API_KEY` | Yes (for AI mode) | Server-side Gemini API key; if absent or failing, falls back to rule-based offline tutor |
 | `SESSION_SECRET` | Yes in production | HMAC-SHA256 signing key for `tdt_session` cookie (fails closed in `production` if missing) |
-| `GEMINI_MODEL` | No | Overrides default `gemini-2.5-flash` |
+| `GEMINI_MODEL` | No | Overrides default `gemini-3.5-flash-lite` |
+
+## Project Structure
+- `app/` — Next.js App Router pages and API route handlers (`/api/run`, `/api/run/turn`, `/api/run/solution`, `/api/run/reset`, `/api/health`)
+- `components/` — Focused UI components (`HalvingRoom`, `ArrayStage`, `RevealStepper`, `ConceptCard`, `RunHud`, `MessageList`, `SummaryCard`, `Composer`)
+- `lib/` — Centralised constants (`constants.ts`), problem config (`problem.ts`), HMAC session signing (`session.ts`), deterministic binary search engine (`engine/binarySearch.ts`), and tutor pipeline (`tutor/grader.ts`, `stateMachine.ts`, `leakGuard.ts`, `prompts.ts`, `gemini.ts`, `fallback.ts`, `orchestrator.ts`)
+- `tests/` — Vitest & React Testing Library unit, integration, and accessibility suites
+- `scripts/` — End-to-end scenario runner (`scripts/scenarios.ts`); run against any deployment with `BASE_URL=https://teach-dont-tell-navy.vercel.app npx tsx scripts/scenarios.ts`
 
 ## Architecture
 ```mermaid
@@ -95,9 +104,9 @@ LLMs can be persuaded by prompt injection, hallucinate numbers not present in le
 | `tests/leakGuard.test.ts` | Hint 1/2/clarify/redirect leaks, duplicates, safe-template | 6 passed |
 | `tests/injectionAndFallback.test.ts` | 6 injection cases, JSON retry, quota/timeout fallback | 8 passed |
 | `tests/sessionAndApi.test.ts` | Tampered cookies, prod fail-closed, all 4 API routes | 3 passed |
-| `tests/HalvingRoom.test.tsx` | HUD, empty send, no pre-reveal pointers, reveal & reset | 4 passed |
+| `tests/HalvingRoom.test.tsx` | HUD, empty send, no pre-reveal pointers, reveal, reset, a11y | 5 passed |
 | `tests/smoke.test.ts` | Baseline runner check | 1 passed |
-| **Total** | **8 test files** | **45 passed** |
+| **Total** | **8 test files** | **46 passed** |
 
 ## Known Limitations
 - **Stateless cookie replay**: Because `RunState` is stored in a signed client cookie with no database, a determined user could save an earlier cookie value and replay it to retry a turn.

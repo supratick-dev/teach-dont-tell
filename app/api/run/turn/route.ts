@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { MAX_INPUT_CHARS } from "@/lib/constants";
 import {
   COOKIE_NAME,
   getSessionCookieOptions,
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const cappedText = parsed.data.text.slice(0, 2000);
+  const cappedText = parsed.data.text.slice(0, MAX_INPUT_CHARS);
   const result = await handleTurn(state, cappedText);
 
   const res = NextResponse.json(result);

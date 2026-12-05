@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ConceptCard } from "@/components/ConceptCard";
+import { RevealStepper } from "@/components/RevealStepper";
 import { BinarySearchResult, TraceRow } from "@/lib/engine/binarySearch";
-import { CONCEPT_CARD, ProblemConfig } from "@/lib/problem";
+import { ProblemConfig } from "@/lib/problem";
 
 interface ArrayStageProps {
   problem: ProblemConfig;
@@ -10,44 +12,40 @@ interface ArrayStageProps {
   isCompleted: boolean;
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)
+  );
+}
+
 export function ArrayStage({
   problem,
   revealTrace,
   isCompleted,
 }: ArrayStageProps) {
-  const [stepIndex, setStepIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [conceptOpen, setConceptOpen] = useState(false);
-
   const trace: TraceRow[] =
     isCompleted && revealTrace ? revealTrace.trace : [];
 
-  useEffect(() => {
-    if (!isCompleted || trace.length === 0) {
-      setStepIndex(0);
-      setIsPlaying(false);
-      return;
-    }
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    if (prefersReduced) {
-      setStepIndex(trace.length - 1);
-      setIsPlaying(false);
-    } else {
-      setStepIndex(0);
-      setIsPlaying(true);
-    }
-  }, [isCompleted, trace.length]);
+  const [stepIndex, setStepIndex] = useState<number>(() =>
+    isCompleted && trace.length > 0 && prefersReducedMotion()
+      ? trace.length - 1
+      : 0
+  );
+  const [isPlaying, setIsPlaying] = useState<boolean>(
+    () => isCompleted && trace.length > 0 && !prefersReducedMotion()
+  );
 
   useEffect(() => {
-    if (!isPlaying || trace.length === 0) return;
-    if (stepIndex >= trace.length - 1) {
-      setIsPlaying(false);
-      return;
-    }
+    if (!isPlaying || trace.length <= 1) return;
     const timer = setTimeout(() => {
-      setStepIndex((prev) => Math.min(trace.length - 1, prev + 1));
+      setStepIndex((prev) => {
+        const next = Math.min(trace.length - 1, prev + 1);
+        if (next >= trace.length - 1) {
+          setIsPlaying(false);
+        }
+        return next;
+      });
     }, 1400);
     return () => clearTimeout(timer);
   }, [isPlaying, stepIndex, trace.length]);
@@ -59,11 +57,10 @@ export function ArrayStage({
       aria-label="Practice problem stage"
       className="flex flex-col gap-4"
     >
-      {/* Array & Target Stage */}
       <div className="glass-panel stage-glow p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <p className="text-xs uppercase tracking-wider text-[#9AA4BA]">
+            <p className="text-xs uppercase tracking-wider text-[#A7B1C7]">
               Practice Problem (Zero-Based)
             </p>
             <h2 className="text-base sm:text-lg font-semibold text-[#E8ECF5]">
@@ -80,7 +77,6 @@ export function ArrayStage({
           </div>
         </div>
 
-        {/* Array Tiles: horizontal scroll on narrow mobile, grid on desktop */}
         <div
           className="flex gap-2 overflow-x-auto pb-2 sm:grid sm:grid-cols-9 sm:overflow-visible sm:pb-0"
           role="list"
@@ -105,7 +101,7 @@ export function ArrayStage({
                   isEliminated ? "opacity-25" : "opacity-100"
                 }`}
               >
-                <span className="font-mono text-[11px] text-[#9AA4BA]">
+                <span className="font-mono text-[11px] text-[#A7B1C7]">
                   {idx}
                 </span>
                 <div
@@ -141,159 +137,37 @@ export function ArrayStage({
           })}
         </div>
 
-        {/* Reveal Stepper & Synced Trace Table (only after run completes) */}
         {isCompleted && revealTrace && trace.length > 0 && (
-          <div
-            className="mt-5 border-t border-white/10 pt-4"
-            aria-label="Binary search trace reveal"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#5EEAD4]">
-                Engine Trace Stepper
-              </p>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPlaying(false);
-                    setStepIndex((p) => Math.max(0, p - 1));
-                  }}
-                  disabled={stepIndex === 0}
-                  className="min-h-[36px] rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-[#E8ECF5] hover:bg-white/10 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[#5EEAD4]"
-                >
-                  Step back
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isPlaying) {
-                      setIsPlaying(false);
-                    } else {
-                      if (stepIndex >= trace.length - 1) setStepIndex(0);
-                      setIsPlaying(true);
-                    }
-                  }}
-                  className="min-h-[36px] rounded-lg border border-[#5EEAD4]/40 bg-[#5EEAD4]/15 px-3 text-xs font-medium text-[#5EEAD4] hover:bg-[#5EEAD4]/25 focus-visible:outline-2 focus-visible:outline-[#5EEAD4]"
-                >
-                  {isPlaying ? "Pause" : "Play"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPlaying(false);
-                    setStepIndex((p) => Math.min(trace.length - 1, p + 1));
-                  }}
-                  disabled={stepIndex >= trace.length - 1}
-                  className="min-h-[36px] rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-[#E8ECF5] hover:bg-white/10 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[#5EEAD4]"
-                >
-                  Step forward
-                </button>
-              </div>
-            </div>
-
-            <input
-              type="range"
-              min={0}
-              max={trace.length - 1}
-              value={stepIndex}
-              onChange={(e) => {
+          <RevealStepper
+            revealTrace={revealTrace}
+            trace={trace}
+            stepIndex={stepIndex}
+            isPlaying={isPlaying}
+            onStepBack={() => {
+              setIsPlaying(false);
+              setStepIndex((p) => Math.max(0, p - 1));
+            }}
+            onTogglePlay={() => {
+              if (isPlaying) {
                 setIsPlaying(false);
-                setStepIndex(Number(e.target.value));
-              }}
-              aria-label="Trace iteration scrubber"
-              className="w-full accent-[#5EEAD4] mb-3"
-            />
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left font-mono text-xs">
-                <thead>
-                  <tr className="border-b border-white/10 text-[#9AA4BA]">
-                    <th className="py-1.5 pr-2">Iter</th>
-                    <th className="py-1.5 pr-2">Low</th>
-                    <th className="py-1.5 pr-2">High</th>
-                    <th className="py-1.5 pr-2">Mid</th>
-                    <th className="py-1.5 pr-2">Array[mid]</th>
-                    <th className="py-1.5">Decision</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trace.slice(0, stepIndex + 1).map((row, idx) => (
-                    <tr
-                      key={row.iteration}
-                      className={`border-b border-white/5 ${
-                        idx === stepIndex
-                          ? "bg-[#5EEAD4]/10 text-[#E8ECF5]"
-                          : "text-[#9AA4BA]"
-                      }`}
-                    >
-                      <td className="py-1.5 pr-2">{row.iteration}</td>
-                      <td className="py-1.5 pr-2">{row.low}</td>
-                      <td className="py-1.5 pr-2">{row.high}</td>
-                      <td className="py-1.5 pr-2 text-[#5EEAD4]">{row.mid}</td>
-                      <td className="py-1.5 pr-2">{row.value}</td>
-                      <td className="py-1.5">{row.updateLabel}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {stepIndex === trace.length - 1 && (
-              <p className="mt-3 font-mono text-xs font-semibold text-[#4ADE80]">
-                Found at index {revealTrace.foundIndex},{" "}
-                {revealTrace.inspectedCount} middle elements inspected
-              </p>
-            )}
-          </div>
+              } else {
+                if (stepIndex >= trace.length - 1) setStepIndex(0);
+                setIsPlaying(true);
+              }
+            }}
+            onStepForward={() => {
+              setIsPlaying(false);
+              setStepIndex((p) => Math.min(trace.length - 1, p + 1));
+            }}
+            onScrub={(idx) => {
+              setIsPlaying(false);
+              setStepIndex(idx);
+            }}
+          />
         )}
       </div>
 
-      {/* Collapsible Concept Card */}
-      <div className="glass-panel p-4">
-        <button
-          type="button"
-          onClick={() => setConceptOpen((v) => !v)}
-          aria-expanded={conceptOpen}
-          className="flex w-full min-h-[44px] items-center justify-between text-left text-sm font-semibold text-[#E8ECF5] focus-visible:outline-2 focus-visible:outline-[#5EEAD4] rounded-lg px-1"
-        >
-          <span>Concept Card: {CONCEPT_CARD.title}</span>
-          <span className="font-mono text-xs text-[#5EEAD4]">
-            {conceptOpen ? "Hide" : "Show"}
-          </span>
-        </button>
-
-        {conceptOpen && (
-          <div className="mt-3 space-y-3 border-t border-white/10 pt-3 text-xs leading-relaxed text-[#9AA4BA]">
-            <p className="text-[#E8ECF5]">{CONCEPT_CARD.learningObjective}</p>
-            <div>
-              <h3 className="font-semibold text-[#E8ECF5] mb-1">Algorithm</h3>
-              <ol className="list-decimal list-inside space-y-1">
-                {CONCEPT_CARD.algorithmSteps.map((step, i) => (
-                  <li key={i}>{step}</li>
-                ))}
-              </ol>
-            </div>
-            <div>
-              <h3 className="font-semibold text-[#E8ECF5] mb-1">Key Points</h3>
-              <ul className="list-disc list-inside space-y-1">
-                {CONCEPT_CARD.keyPoints.map((kp, i) => (
-                  <li key={i}>{kp}</li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h3 className="font-semibold text-[#E8ECF5] mb-1">
-                What to Include in Your Explanation
-              </h3>
-              <ul className="list-disc list-inside space-y-1">
-                {CONCEPT_CARD.requiredLearnerItems.map((item, i) => (
-                  <li key={i}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
-      </div>
+      <ConceptCard />
     </section>
   );
 }

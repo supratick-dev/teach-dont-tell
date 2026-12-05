@@ -39,6 +39,14 @@ function isNearDuplicate(draft: string, priorHints: readonly string[]): boolean 
 
 /**
  * Deterministic leak guard run on every drafted tutor message before reveal.
+ *
+ * @param draft - Candidate tutor message text.
+ * @param kind - Message category (`hint`, `clarification`, or `redirect`).
+ * @param level - Hint level (`1` or `2`) when `kind === "hint"`, otherwise `null`.
+ * @param searchResult - Ground-truth binary search trace from the engine.
+ * @param priorHints - Hint strings already delivered in this run.
+ * @returns `{ ok: true }` if safe, or `{ ok: false, reason }` describing the violation.
+ * @invariant Prevents premature trace numbers, final index/count leaks, and near-duplicate hints.
  */
 export function checkLeakGuard(
   draft: string,
@@ -161,7 +169,14 @@ export function checkLeakGuard(
 }
 
 /**
- * Guaranteed leak-free fallback template used if AI draft fails leak guard twice.
+ * Guaranteed leak-free fallback template used if an AI draft fails leak guard twice.
+ *
+ * @param kind - Message category (`hint`, `clarification`, or `redirect`).
+ * @param level - Hint level (`1` or `2`) when `kind === "hint"`, otherwise `null`.
+ * @param focus - First failing checkpoint to target.
+ * @param searchResult - Ground-truth binary search trace from the engine.
+ * @returns Safe Socratic template string.
+ * @invariant Never leaks forbidden trace values for the given hint level.
  */
 export function getSafeTemplate(
   kind: "hint" | "clarification" | "redirect",

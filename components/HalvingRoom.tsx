@@ -1,9 +1,11 @@
 "use client";
 
-import { KeyboardEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrayStage } from "@/components/ArrayStage";
+import { Composer } from "@/components/Composer";
 import { MessageList } from "@/components/MessageList";
 import { RunHud } from "@/components/RunHud";
+import { OFFLINE_BANNER_TEXT } from "@/lib/constants";
 import { BinarySearchResult } from "@/lib/engine/binarySearch";
 import { DEFAULT_PROBLEM, ProblemConfig } from "@/lib/problem";
 import { createInitialRunState, RunState } from "@/lib/tutor/stateMachine";
@@ -48,7 +50,9 @@ export function HalvingRoom({
     if (skipInitialFetch) return;
     let cancelled = false;
     fetch("/api/run")
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load"))))
+      .then((res) =>
+        res.ok ? res.json() : Promise.reject(new Error("Failed to load"))
+      )
       .then((data) => {
         if (cancelled) return;
         if (data.state) setState(data.state);
@@ -170,51 +174,52 @@ export function HalvingRoom({
     }
   }
 
-  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-      e.preventDefault();
-      submitTurn(draft);
-    }
-  }
-
   return (
     <div className="min-h-screen bg-[#0B0F1A] text-[#E8ECF5]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-[#5EEAD4] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#0B0F1A] focus:outline-2 focus:outline-offset-2 focus:outline-white"
+      >
+        Skip to main content
+      </a>
+
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 pt-5 pb-3 sm:px-6">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-[#E8ECF5]">
             Teach, Don&apos;t Tell
           </h1>
-          <p className="text-xs text-[#9AA4BA]">
+          <p className="text-xs text-[#A7B1C7]">
             The Halving Room · Socratic Binary Search Tutor
           </p>
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-5 px-4 pb-8 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:items-start">
-        {/* Left Stage (sticky on mobile top if scrolled, side column on desktop) */}
+      <main
+        id="main-content"
+        className="mx-auto grid max-w-6xl grid-cols-1 gap-5 px-4 pb-8 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:items-start"
+      >
         <div className="sticky top-0 z-10 bg-[#0B0F1A]/95 pt-1 pb-2 lg:static lg:bg-transparent lg:p-0">
           <ArrayStage
+            key={state.status}
             problem={problem}
             revealTrace={revealTrace}
             isCompleted={state.status === "completed"}
           />
         </div>
 
-        {/* Right Coach */}
         <section
           aria-label="Socratic Coach"
           className="glass-panel flex min-h-[540px] max-h-[82vh] flex-col overflow-hidden"
         >
+          <h2 className="sr-only">Socratic Coach</h2>
+
           {fallbackMode && (
             <div
               role="status"
               className="flex items-center gap-2 border-b border-[#FBBF24]/30 bg-[#FBBF24]/15 px-4 py-2 text-xs font-medium text-[#FBBF24]"
             >
               <span aria-hidden="true">⚠</span>
-              <span>
-                Offline tutor mode: the AI is temporarily unavailable. Responses
-                are rule-based.
-              </span>
+              <span>{OFFLINE_BANNER_TEXT}</span>
             </div>
           )}
 
@@ -232,54 +237,15 @@ export function HalvingRoom({
           />
 
           {state.status === "active" && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                submitTurn(draft);
-              }}
-              className="border-t border-white/10 p-4 space-y-2.5 bg-black/20"
-            >
-              <label htmlFor="learner-input" className="sr-only">
-                Explain how Binary Search finds {problem.target}
-              </label>
-              <textarea
-                id="learner-input"
-                ref={composerRef}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={handleKeyDown}
-                disabled={isPending}
-                rows={3}
-                maxLength={2000}
-                placeholder="Walk me through it: starting low and high, each mid, and what changes..."
-                className="w-full resize-none rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-sm text-[#E8ECF5] placeholder:text-[#9AA4BA]/70 focus-visible:outline-2 focus-visible:outline-[#5EEAD4] disabled:opacity-50"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-[#9AA4BA]">
-                  An empty message still uses a turn. · Please don&apos;t enter
-                  personal information.
-                </p>
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={submitShowSolution}
-                    disabled={isPending}
-                    title="Ends the run and reveals the answer"
-                    className="min-h-[44px] flex-1 sm:flex-initial rounded-xl border border-white/15 bg-transparent px-3.5 py-2 text-xs font-medium text-[#9AA4BA] hover:bg-white/5 hover:text-[#E8ECF5] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#5EEAD4]"
-                  >
-                    Show Solution
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isPending}
-                    className="min-h-[44px] flex-1 sm:flex-initial rounded-xl bg-[#5EEAD4] px-5 py-2 text-sm font-semibold text-[#0B0F1A] hover:bg-[#5EEAD4]/90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5EEAD4]"
-                  >
-                    Send
-                  </button>
-                </div>
-              </div>
-            </form>
+            <Composer
+              target={problem.target}
+              draft={draft}
+              isPending={isPending}
+              composerRef={composerRef}
+              onDraftChange={setDraft}
+              onSubmitTurn={submitTurn}
+              onShowSolution={submitShowSolution}
+            />
           )}
         </section>
       </main>

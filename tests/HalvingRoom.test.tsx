@@ -163,4 +163,70 @@ describe("HalvingRoom UI", () => {
       expect(screen.getByRole("button", { name: /^Send$/i })).toBeInTheDocument();
     });
   });
+
+  it("satisfies core accessibility requirements (label, empty initial value, skip link, aria-live, focus after reset)", async () => {
+    const trace = runBinarySearch(DEFAULT_PROBLEM.array, DEFAULT_PROBLEM.target);
+    const completedState: RunState = {
+      ...createInitialRunState(),
+      turn: 1,
+      status: "completed",
+      label: "Demonstrated Understanding",
+      messages: [
+        { id: "1", role: "learner", kind: "learner", text: "full trace" },
+        {
+          id: "2",
+          role: "tutor",
+          kind: "summary",
+          text: "Great work.",
+          label: "Demonstrated Understanding",
+          evidence: "You traced every step accurately.",
+          nextStep: "Try an absent target.",
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        state: createInitialRunState(),
+        problem: DEFAULT_PROBLEM,
+        fallbackMode: false,
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { unmount } = render(<HalvingRoom skipInitialFetch />);
+
+    // Skip link & main landmark
+    const skipLink = screen.getByRole("link", { name: /Skip to main content/i });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+
+    // Textarea has accessible label and starts empty
+    const textarea = screen.getByLabelText(/Explain how Binary Search finds 31/i);
+    expect(textarea).toHaveValue("");
+
+    // aria-live="polite" region present
+    const liveRegion = document.querySelector('[aria-live="polite"]');
+    expect(liveRegion).not.toBeNull();
+
+    unmount();
+
+    // Focus returns to composer after Start New Run
+    render(
+      <HalvingRoom
+        skipInitialFetch
+        initialState={completedState}
+        initialRevealTrace={trace}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Start New Run/i }));
+
+    await waitFor(() => {
+      const resetTextarea = screen.getByLabelText(
+        /Explain how Binary Search finds 31/i
+      );
+      expect(document.activeElement).toBe(resetTextarea);
+    });
+  });
 });

@@ -1,7 +1,7 @@
+import { MAX_HINTS, MAX_TURNS } from "@/lib/constants";
 import { CheckpointName, GradeResult, MisconceptionType } from "@/lib/tutor/grader";
 
-export const MAX_TURNS = 3;
-export const MAX_HINTS = 2;
+export { MAX_HINTS, MAX_TURNS };
 
 export type MasteryLabel =
   | "Demonstrated Understanding"
@@ -79,6 +79,12 @@ export interface TransitionResult {
   action: StateAction;
 }
 
+/**
+ * Creates a fresh active `RunState` with zero turns, zero hints, and empty history.
+ *
+ * @returns Initial `RunState`.
+ * @invariant Starts with `turn: 0`, `hintsUsed: 0`, `clarificationUsed: false`, `status: "active"`, and `label: null`.
+ */
 export function createInitialRunState(): RunState {
   return {
     turn: 0,
@@ -95,6 +101,10 @@ export function createInitialRunState(): RunState {
 
 /**
  * Describes the permitted next tutor action before the AI drafts a response.
+ *
+ * @param state - Current `RunState`.
+ * @returns Human-readable constraint string for the `ANALYZE` prompt.
+ * @invariant Reflects the deterministic state machine's remaining turn and hint budget.
  */
 export function getPermittedNextActionDescription(state: RunState): string {
   if (state.status === "completed" || state.turn >= MAX_TURNS) {
@@ -116,6 +126,12 @@ export function getPermittedNextActionDescription(state: RunState): string {
 
 /**
  * Pure state machine enforcing all turn, hint, clarification, reveal, and label rules.
+ *
+ * @param state - Current `RunState`.
+ * @param event - Incoming user or system event (`submit_turn`, `show_solution`, or `reset`).
+ * @param analysis - Grounded analysis and grade result (required for `submit_turn`).
+ * @returns Next immutable `RunState` and the resulting `StateAction`.
+ * @invariant Enforces max 3 turns, max 2 hints, max 1 clarification (capping hints at 1), and rejects events after completion.
  */
 export function transition(
   state: RunState,
